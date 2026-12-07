@@ -89,6 +89,9 @@ def test_cli_end_to_end(server, tmp_path, monkeypatch, capsys):
     assert ErasureRegistry(erasure_db, key=KEY).is_erased("email", "EVE@example.com")
     assert main(["erased", "--erasure", erasure_db, "--kind", "email", "--value", "eve@example.com"]) == 0
     assert main(["erased", "--erasure", erasure_db, "--kind", "email", "--value", "x@example.com"]) == 1
+    capsys.readouterr()
+    assert main(["tombstones", "--erasure", erasure_db]) == 0
+    assert len(json.loads(capsys.readouterr().out)) == 2  # subject_id and email
     assert main([*base, "evidence-verify"]) == 0
     assert "eve@" not in (tmp_path / "ev.jsonl").read_text()
     capsys.readouterr()

@@ -92,6 +92,9 @@ def main(argv: list[str] | None = None) -> int:
     er.add_argument("--kind", required=True)
     er.add_argument("--value", required=True)
 
+    tb = sub.add_parser("tombstones", help="print the erasure registry's fingerprints as JSON")
+    tb.add_argument("--erasure", required=True)
+
     args = p.parse_args(argv)
     store = RequestStore(args.store)
     evidence = EvidenceLog(args.evidence)
@@ -125,6 +128,9 @@ def main(argv: list[str] | None = None) -> int:
             ok, bad = evidence.verify()
             _out({"intact": ok, "first_bad_seq": bad, "entries": len(evidence.entries())})
             return 0 if ok else 1
+        if args.cmd == "tombstones":
+            _out(ErasureRegistry(args.erasure).export())
+            return 0
         if args.cmd == "erased":
             return 0 if ErasureRegistry(args.erasure).is_erased(args.kind, args.value) else 1
 

@@ -135,22 +135,36 @@ pydsr extend dsr_... --months 2 --reason "requests across 9 systems"
 pydsr show dsr_... ; pydsr list ; pydsr overdue    # overdue exits 1 if any
 pydsr evidence-verify
 pydsr erased --erasure erasure.db --kind email --value ada@example.com   # exit 0 = erased
+pydsr tombstones --erasure erasure.db > tombstones.json   # fingerprints only, e.g. for PyReverseETL
 ```
 
 The store and evidence paths default to `pydsr.db` and `pydsr-evidence.jsonl`. Change them with `--store` and `--evidence`, or with `PYDSR_STORE` and `PYDSR_EVIDENCE`. The erasure key is read from `PYDSR_ERASURE_KEY`.
 
 ## Place in the stack
 
-| Repository | Role in a request |
+Systems that handle `dsr-task.v1` today:
+
+| Repository | Endpoint | What it does |
+|---|---|---|
+| [PyCustomerHub](https://github.com/Mullassery/PyCustomerHub#data-subject-requests) | `POST /v1/dsr/tasks?tenant_id=` | Access, portability, rectification, erasure, restriction and objection. After erasure its worker drops later events that carry the erased identities. |
+| [Squid-CRM](https://github.com/Mullassery/Squid-CRM#data-subject-requests) | `POST /api/dsr/tasks?workspace_id=` | Access, portability, rectification, hard erasure, restriction and objection. After erasure, creating a person with an erased email or phone fails with 409. |
+
+Systems that check the erasure registry without receiving tasks:
+
+| Repository | How |
 |---|---|
-| PyCustomerHub | Finds, corrects, exports and erases profiles. Checks tombstones on ingest and identity merge. |
-| PyReverseETL | Checks tombstones before export, on replays and in the dead-letter queue. Sends deletions to destinations. |
-| Squid | Corrects and erases CRM records, and restricts them. |
-| Voxora | Erases call recordings and transcripts. Records objections as suppression. |
-| PyTagShield | Stops collection for erased subjects. |
-| StatGuardian | Checks that the systems named in requests match the processing declarations. |
-| [PyPrivacyCore](https://github.com/Mullassery/PyPrivacyCore) | Processing declarations that tell PyDSR which systems hold which data. |
-| [PyConsent](https://github.com/Mullassery/PyConsent) | Consent withdrawal, which is separate from erasure and processed separately. |
+| [PyReverseETL](https://github.com/Mullassery/PyReverseETL) | Its `--erasure-policy` reads this registry. Records of erased people are not exported, are never dead-lettered, and are purged from the dead-letter queue. |
+
+Planned, not built yet:
+
+- **Voxora-Studio:** a DSR task endpoint for recordings and transcripts. Today, revoking consent suppresses the contact.
+- **PyTagShield:** a tombstone check at collection.
+- **StatGuardian:** checks that requests cover every system declared in [PyPrivacyCore](https://github.com/Mullassery/PyPrivacyCore).
+
+Related packages:
+
+- [PyPrivacyCore](https://github.com/Mullassery/PyPrivacyCore): processing declarations, which `--registry` reads to list the systems.
+- [PyConsent](https://github.com/Mullassery/PyConsent): consent withdrawal. It is separate from erasure and processed separately.
 
 ## Development
 
