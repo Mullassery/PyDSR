@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pydsr"
+version = "0.1.0"
+description = "Data-subject request orchestration for the Mullassery MarTech stack: request contract with GDPR deadlines, per-system tasks over signed HTTP, Art. 17(3) exceptions, hash-chained evidence and an erasure registry that stops deleted people reappearing."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Georgi Mammen Mullassery" }]
+dependencies = []
+keywords = ["gdpr", "dsr", "dsar", "privacy", "erasure", "right-to-be-forgotten", "martech"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: Apache Software License",
+    "Topic :: Software Development :: Libraries",
+    "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+registry = ["pyprivacycore>=0.1,<1"]
+dev = ["pytest>=7", "pyprivacycore>=0.1,<1"]
+
+[project.urls]
+Homepage = "https://github.com/Mullassery/PyDSR"
+Issues = "https://github.com/Mullassery/PyDSR/issues"
+
+[project.scripts]
+pydsr = "pydsr.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pydsr = ["py.typed", "schemas/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"

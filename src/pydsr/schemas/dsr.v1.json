@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Mullassery/PyDSR/schemas/dsr.v1.json",
+  "title": "dsr.v1",
+  "type": "object",
+  "required": [
+    "schema",
+    "request_id",
+    "subject_id",
+    "request_type",
+    "status",
+    "received_at",
+    "verification_status",
+    "deadline_at",
+    "systems"
+  ],
+  "properties": {
+    "schema": {
+      "const": "dsr.v1"
+    },
+    "request_id": {
+      "type": "string"
+    },
+    "subject_id": {
+      "type": "string"
+    },
+    "request_type": {
+      "enum": [
+        "access",
+        "rectification",
+        "erasure",
+        "restriction",
+        "portability",
+        "objection",
+        "automated_decision_review"
+      ]
+    },
+    "status": {
+      "enum": [
+        "received",
+        "in_progress",
+        "completed",
+        "completed_with_exceptions",
+        "rejected"
+      ]
+    },
+    "received_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "verification_status": {
+      "enum": [
+        "pending",
+        "verified",
+        "failed"
+      ]
+    },
+    "jurisdiction": {
+      "type": "string"
+    },
+    "deadline_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "extension_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "extended_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "rejection_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "systems": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "identifiers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "rectification": {
+      "type": "object"
+    },
+    "scope": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "results": {
+      "type": "object"
+    }
+  }
+}

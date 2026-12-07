@@ -1,0 +1,5 @@
+{
+  "PyCustomerHub": {"url": "https://pch.internal.example/api/v1/dsr/tasks", "secret_env": "PCH_DSR_SECRET"},
+  "Squid-CRM": {"url": "https://squid.internal.example/api/dsr/tasks", "secret_env": "SQUID_DSR_SECRET"},
+  "PyReverseETL": {"url": "https://reverse-etl.internal.example/dsr/tasks", "secret_env": "PRX_DSR_SECRET", "timeout": 60}
+}

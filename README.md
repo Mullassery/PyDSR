@@ -1,0 +1,162 @@
+# PyDSR
+
+Data-subject request orchestration for the [Mullassery MarTech stack](https://github.com/Mullassery/Mullassery), usable on its own.
+
+A request is recorded once and sent to every system that holds the person's data. Each system acts on its own data and reports one outcome. PyDSR does the rest:
+
+- tracks the GDPR deadline
+- retries systems that failed
+- keeps a tamper-evident evidence log
+- for erasure, tombstones the person's identifiers so they cannot come back through a warehouse refresh, a reverse-ETL replay, an old dead-letter queue or a CRM import
+
+> **Not legal advice.** PyDSR records requests, deadlines, outcomes and evidence. It does not decide whether a request is valid, whether identity verification is sufficient, or whether an exception applies. Those are decisions for the controller. A completed request is not a compliance finding.
+
+## Install
+
+```bash
+pip install pydsr                 # no runtime dependencies, Python 3.9+
+pip install 'pydsr[registry]'     # also derive systems from pyprivacycore declarations
+```
+
+## The `dsr.v1` contract
+
+```json
+{
+  "schema": "dsr.v1",
+  "request_id": "dsr_12345",
+  "subject_id": "sub_12345",
+  "request_type": "erasure",
+  "status": "received",
+  "received_at": "2026-12-07T10:00:00Z",
+  "verification_status": "verified",
+  "jurisdiction": "EU",
+  "deadline_at": "2027-01-07T10:00:00Z",
+  "systems": ["PyCustomerHub", "Squid-CRM", "PyReverseETL"]
+}
+```
+
+The JSON Schemas are in [`src/pydsr/schemas`](src/pydsr/schemas).
+
+**Request types:**
+
+| Request type | Right |
+|---|---|
+| `access` | Art. 15 |
+| `rectification` | Art. 16 |
+| `erasure` | Art. 17 |
+| `restriction` | Art. 18 |
+| `portability` | Art. 20 |
+| `objection` | Art. 21 |
+| `automated_decision_review` | Art. 22 |
+
+**Deadlines:**
+
+- The deadline is one calendar month from receipt (Art. 12(3)). Month ends clamp, so 31 January plus one month is 28 February.
+- `extend(months, reason)` adds one or two further months.
+- An extension needs a reason, must be decided within the first month, and can be made only once.
+
+**Lifecycle:**
+
+- **Verification:** a request is processed only after `verification_status` is `verified`. Otherwise `run` raises `NotVerified`.
+- **Rejection:** `reject(reason)` needs a reason (Art. 12(4)).
+- **Status:** `received` → `in_progress` → `completed` or `completed_with_exceptions`.
+
+## Per-system outcomes
+
+| Outcome | Meaning |
+|---|---|
+| `done` | Carried out. Access and portability answers include `data`. |
+| `not_found` | The system holds no data for the subject. |
+| `exception` | Not carried out. `exception_ground` must be an Art. 17(3) ground (`freedom_of_expression`, `legal_obligation`, `public_interest_health`, `archiving_research`, `legal_claims`) or `other:<code>`. |
+| `restricted` | Processing was restricted instead of the data being erased. |
+| `pending` | Accepted. The system reports later through `Orchestrator.record_result`. |
+| `failed` | Retried on the next `run`. |
+
+How outcomes are handled:
+
+- **Exceptions need a ground.** An `exception` without a valid ground is recorded as `failed`.
+- **Bad answers fail one system only.** If a connector raises an error or returns an unknown outcome, that system is marked `failed` and the other systems are not affected.
+- **Finished systems are not re-run.** `run` sends the request again only to systems without a final outcome.
+
+## Sending tasks to systems
+
+`HttpConnector` sends each system a `dsr-task.v1` as JSON:
+
+- **Signature header:** `X-DSR-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "<t>." + body>`.
+- **Checking on the receiving side:** the receiver calls `verify_signature(secret, header, body)`. It rejects signatures older than 5 minutes.
+- **Transport:** plain http is allowed only to localhost. Tasks carry identifiers, so all other traffic must use https.
+- **Receiver example:** see [`examples/receiver.py`](examples/receiver.py).
+
+Any object with `handle(task) -> dict` is a connector, so systems in the same process can be called directly.
+
+## Erasure registry
+
+```python
+from pydsr import ErasureRegistry
+erased = ErasureRegistry("erasure.db", key=os.environ["PYDSR_ERASURE_KEY"])
+erased.is_erased("email", "ada@example.com")
+kept, dropped = erased.filter(rows, lambda r: {"email": r["email"]})   # before any import
+```
+
+How tombstones work:
+
+- **When they are written.** For an erasure request, tombstones are written before the request is sent to any system, so copies flowing back in during processing are already suppressed.
+- **What is stored.** Tombstones hold `HMAC-SHA256(key, "<kind>:<normalised value>")`, not identifiers. Emails are lowercased; phone numbers keep their digits and a leading `+`.
+- **Checking from other languages.** Any language can compute the same fingerprint. Systems written in Rust or SQL can check an `export()` list locally.
+- **Keeping the key.** Store the key in your secret manager. Without the key, fingerprints cannot be checked, and they cannot be reversed by guessing common emails.
+- **Releasing a tombstone.** `release(kind, value)` removes a tombstone, for example when the person later asks to become a customer again.
+
+## Evidence
+
+`EvidenceLog` is an append-only JSON Lines file in which each entry's hash covers the previous entry, so `verify()` detects edits and deletions.
+
+Entries hold only:
+
+- request ids
+- events
+- systems
+- outcomes
+- short codes
+
+Values containing personal data (for example an email address) are refused, and exported data never enters the log.
+
+The request store (`RequestStore`, SQLite) does hold identifiers and corrected values, because systems need them to act. Protect it like any other personal-data store, and purge closed requests under your own retention rule.
+
+## CLI
+
+```bash
+pydsr new --type erasure --subject sub_12345 --id email=ada@example.com \
+  --system PyCustomerHub --system Squid-CRM --system PyReverseETL
+pydsr new --type access --subject sub_1 --registry privacy/ --subject-category customers   # systems from declarations
+pydsr verify dsr_...                      # after identity checks
+pydsr run dsr_... --connectors connectors.json --erasure erasure.db
+pydsr run dsr_... --connectors connectors.json --export-to export.json   # access / portability
+pydsr extend dsr_... --months 2 --reason "requests across 9 systems"
+pydsr show dsr_... ; pydsr list ; pydsr overdue    # overdue exits 1 if any
+pydsr evidence-verify
+pydsr erased --erasure erasure.db --kind email --value ada@example.com   # exit 0 = erased
+```
+
+The store and evidence paths default to `pydsr.db` and `pydsr-evidence.jsonl`. Change them with `--store` and `--evidence`, or with `PYDSR_STORE` and `PYDSR_EVIDENCE`. The erasure key is read from `PYDSR_ERASURE_KEY`.
+
+## Place in the stack
+
+| Repository | Role in a request |
+|---|---|
+| PyCustomerHub | Finds, corrects, exports and erases profiles. Checks tombstones on ingest and identity merge. |
+| PyReverseETL | Checks tombstones before export, on replays and in the dead-letter queue. Sends deletions to destinations. |
+| Squid | Corrects and erases CRM records, and restricts them. |
+| Voxora | Erases call recordings and transcripts. Records objections as suppression. |
+| PyTagShield | Stops collection for erased subjects. |
+| StatGuardian | Checks that the systems named in requests match the processing declarations. |
+| [PyPrivacyCore](https://github.com/Mullassery/PyPrivacyCore) | Processing declarations that tell PyDSR which systems hold which data. |
+| [PyConsent](https://github.com/Mullassery/PyConsent) | Consent withdrawal, which is separate from erasure and processed separately. |
+
+## Development
+
+```bash
+python -m venv .venv && .venv/bin/pip install -e '.[dev]' ruff
+.venv/bin/pytest && .venv/bin/ruff check .
+```
+
+Licensed under Apache-2.0.

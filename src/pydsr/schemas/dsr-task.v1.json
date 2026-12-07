@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Mullassery/PyDSR/schemas/dsr-task.v1.json",
+  "title": "dsr-task.v1",
+  "description": "One system's part of a data-subject request. Sent signed (X-DSR-Signature: t=<unix>,v1=<hex HMAC-SHA256 of '<t>.' + body>).",
+  "type": "object",
+  "required": ["schema", "task_id", "request_id", "system", "request_type", "subject_id"],
+  "properties": {
+    "schema": {"const": "dsr-task.v1"},
+    "task_id": {"type": "string"},
+    "request_id": {"type": "string"},
+    "system": {"type": "string"},
+    "request_type": {"enum": ["access", "rectification", "erasure", "restriction", "portability", "objection", "automated_decision_review"]},
+    "subject_id": {"type": "string"},
+    "identifiers": {"type": "object", "additionalProperties": {"type": "string"}},
+    "rectification": {"type": "object"},
+    "scope": {"type": "array", "items": {"type": "string"}},
+    "jurisdiction": {"type": "string"},
+    "deadline_at": {"type": ["string", "null"], "format": "date-time"}
+  },
+  "$defs": {
+    "response": {
+      "type": "object",
+      "required": ["outcome"],
+      "properties": {
+        "outcome": {"enum": ["done", "not_found", "exception", "restricted", "pending", "failed"]},
+        "detail": {"type": "string", "description": "a short code, never personal data"},
+        "exception_ground": {"description": "Art. 17(3) ground, or other:<code>", "type": "string"},
+        "data": {"description": "access/portability export"}
+      }
+    }
+  }
+}
