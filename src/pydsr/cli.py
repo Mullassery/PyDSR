@@ -9,7 +9,7 @@ import sys
 from datetime import datetime, timezone
 
 from . import __version__
-from .connectors import HttpConnector
+from .connectors import HttpConnector, RegistryOnlyConnector
 from .contract import REQUEST_TYPES, DataSubjectRequest, parse_time
 from .erasure import ErasureRegistry
 from .evidence import EvidenceLog
@@ -36,6 +36,9 @@ def _connectors(path: str) -> dict:
         cfg = json.load(f)
     out = {}
     for system, c in cfg.items():
+        if c.get("erasure_registry"):
+            out[system] = RegistryOnlyConnector()
+            continue
         secret = os.environ.get(c["secret_env"], "")
         if not secret:
             raise SystemExit(f"{system}: environment variable {c['secret_env']} is not set")

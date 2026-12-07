@@ -73,6 +73,13 @@ class Orchestrator:
             connector = self.connectors.get(system)
             if connector is None:
                 result = SystemResult(system, "failed", "no_connector", at=now, attempts=attempts)
+            elif getattr(connector, "registry_only", False):
+                if req.request_type != "erasure":
+                    result = SystemResult(system, "not_found", "registry_only", at=now, attempts=attempts)
+                elif self.erasure is None:
+                    result = SystemResult(system, "failed", "no_erasure_registry", at=now, attempts=attempts)
+                else:
+                    result = SystemResult(system, "done", "erasure_registry", at=now, attempts=attempts)
             else:
                 try:
                     answer = connector.handle(DsrTask.for_system(req, system))

@@ -73,3 +73,17 @@ def test_access_exports_stay_out_of_evidence():
     Orchestrator({}, ev).record_result(req, "Voxora", {"outcome": "not_found"}, T0)
     assert req.status == "completed"
     assert "a@b.co" not in str(ev.entries())
+
+
+def test_registry_only_systems(erasure_request):
+    from pydsr import RegistryOnlyConnector
+
+    connectors = {"PyCustomerHub": Fixed({"outcome": "done"}), "PyReverseETL": RegistryOnlyConnector()}
+    erasure_request.systems = ["PyCustomerHub", "PyReverseETL"]
+    without = Orchestrator(connectors, EvidenceLog(), None).run(erasure_request, T0)
+    assert erasure_request.results["PyReverseETL"].detail == "no_erasure_registry"
+    assert without.status == "in_progress"
+    with_registry = Orchestrator(connectors, EvidenceLog(), ErasureRegistry(key=KEY)).run(erasure_request, T0)
+    assert erasure_request.results["PyReverseETL"].outcome == "done"
+    assert erasure_request.results["PyReverseETL"].detail == "erasure_registry"
+    assert with_registry.status == "completed"

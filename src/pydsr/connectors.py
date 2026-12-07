@@ -74,6 +74,22 @@ class SystemConnector(Protocol):
     def handle(self, task: DsrTask) -> dict: ...
 
 
+class RegistryOnlyConnector:
+    """A system that honours erasure by reading the erasure registry instead
+    of receiving tasks (PyReverseETL, PyTagShield).
+
+    The orchestrator answers for it: an erasure is ``done`` once the request
+    is tombstoned in the registry, and ``failed`` when the run had no
+    registry. Other request types are ``not_found``: such a system keeps no
+    store of its own to search.
+    """
+
+    registry_only = True
+
+    def handle(self, task: DsrTask) -> dict:  # pragma: no cover - the orchestrator answers instead
+        raise RuntimeError("RegistryOnlyConnector is answered by the orchestrator")
+
+
 def sign(secret: bytes, body: bytes, timestamp: int | None = None) -> str:
     t = int(time.time()) if timestamp is None else timestamp
     mac = hmac.new(secret, f"{t}.".encode() + body, hashlib.sha256).hexdigest()

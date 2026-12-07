@@ -138,6 +138,17 @@ pydsr erased --erasure erasure.db --kind email --value ada@example.com   # exit 
 pydsr tombstones --erasure erasure.db > tombstones.json   # fingerprints only, e.g. for PyReverseETL
 ```
 
+`connectors.json` maps each system to its endpoint, or marks it as reading the erasure registry (see [`examples/connectors.json`](examples/connectors.json)):
+
+```json
+{
+  "Squid-CRM": {"url": "https://squid.internal.example/api/dsr/tasks", "secret_env": "SQUID_DSR_SECRET"},
+  "PyReverseETL": {"erasure_registry": true}
+}
+```
+
+A registry-only system receives no task. For an erasure it is `done` once the run has tombstoned the request in `--erasure`, and `failed` (`no_erasure_registry`) when the run had no registry. For other request types it is `not_found`, because it keeps no store of its own to search.
+
 The store and evidence paths default to `pydsr.db` and `pydsr-evidence.jsonl`. Change them with `--store` and `--evidence`, or with `PYDSR_STORE` and `PYDSR_EVIDENCE`. The erasure key is read from `PYDSR_ERASURE_KEY`.
 
 ## Place in the stack
@@ -148,18 +159,21 @@ Systems that handle `dsr-task.v1` today:
 |---|---|---|
 | [PyCustomerHub](https://github.com/Mullassery/PyCustomerHub#data-subject-requests) | `POST /v1/dsr/tasks?tenant_id=` | Access, portability, rectification, erasure, restriction and objection. After erasure its worker drops later events that carry the erased identities. |
 | [Squid-CRM](https://github.com/Mullassery/Squid-CRM#data-subject-requests) | `POST /api/dsr/tasks?workspace_id=` | Access, portability, rectification, hard erasure, restriction and objection. After erasure, creating a person with an erased email or phone fails with 409. |
+| [Voxora-Studio](https://github.com/Mullassery/Voxora-Studio#data-subject-requests-from-pydsr) | `POST /api/v1/dsr/tasks?tenant_id=` | Access, portability, rectification, erasure of contacts, calls, transcripts and recording references, restriction and objection. Recordings held by the telephony provider are reported as `pending` with their ids, for deletion at the provider. |
 
 Systems that check the erasure registry without receiving tasks:
 
 | Repository | How |
 |---|---|
 | [PyReverseETL](https://github.com/Mullassery/PyReverseETL) | Its `--erasure-policy` reads this registry. Records of erased people are not exported, are never dead-lettered, and are purged from the dead-letter queue. |
+| [PyTagShield](https://github.com/Mullassery/PyTagShield#erasure-pydsr) | Reads the JSON export (`pydsr tombstones`). Events of erased people are dropped at collection and before every delivery attempt. |
 
-Planned, not built yet:
+[StatGuardian](https://github.com/Mullassery/StatGuardian#privacy-declarations) checks coverage: `statguardian privacy dsr-coverage` lists declared systems that have no connector and do not read the registry, and requests that leave out a declared system.
 
-- **Voxora-Studio:** a DSR task endpoint for recordings and transcripts. Today, revoking consent suppresses the contact.
-- **PyTagShield:** a tombstone check at collection.
-- **StatGuardian:** checks that requests cover every system declared in [PyPrivacyCore](https://github.com/Mullassery/PyPrivacyCore).
+Not covered yet:
+
+- **ClusterAudienceKit** computes segments but stores nothing itself; erase segment outputs where the deployment keeps them.
+- **Backups, Kafka topic retention and object storage** are outside every endpoint above. Tombstones stop erased people from coming back through replays.
 
 Related packages:
 
