@@ -7,14 +7,17 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python: ["3.9", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - run: pip install -e ".[dev]" ruff
+      # uv installs any Python version, including ones the runner image dropped.
+      - uses: astral-sh/setup-uv@v6
+      - run: |
+          uv venv -p ${{ matrix.python }}
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - run: uv pip install -e ".[dev]" ruff
       - run: ruff check .
       - run: pytest
       - run: pydsr --help
