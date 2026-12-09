@@ -11,6 +11,16 @@ from .contract import ERASURE_EXCEPTIONS, DataSubjectRequest, SystemResult
 from .erasure import ErasureRegistry
 from .evidence import EvidenceLog
 
+RESTRICTING = ("restriction", "objection")
+
+
+def restriction_scopes(req: DataSubjectRequest) -> list[str]:
+    """``all`` for an Art. 18 restriction; the objection's scope (default
+    ``direct_marketing``) for an Art. 21 objection."""
+    if req.request_type == "restriction":
+        return ["all"]
+    return list(req.scope) or ["direct_marketing"]
+
 
 class NotVerified(Exception):
     """The requester's identity has not been verified."""
@@ -27,6 +37,7 @@ class RunReport:
     results: dict[str, SystemResult]
     exports: dict[str, object] = field(default_factory=dict)  # access/portability data, in memory only
     tombstoned: int = 0
+    restricted: int = 0
 
 
 class Orchestrator:
@@ -65,6 +76,10 @@ class Orchestrator:
             ids = {"subject_id": req.subject_id, **req.identifiers}
             report.tombstoned = self.erasure.add(ids, req.request_id, now)
             self._log(req, "tombstoned", now, count=len(ids))
+        if req.request_type in RESTRICTING and self.erasure is not None:
+            ids = {"subject_id": req.subject_id, **req.identifiers}
+            report.restricted = self.erasure.restrict(ids, req.request_id, restriction_scopes(req), now)
+            self._log(req, "restricted", now, count=len(ids))
 
         self._log(req, "dispatch", now, count=len(pending))
         for system in pending:
@@ -74,12 +89,14 @@ class Orchestrator:
             if connector is None:
                 result = SystemResult(system, "failed", "no_connector", at=now, attempts=attempts)
             elif getattr(connector, "registry_only", False):
-                if req.request_type != "erasure":
+                if req.request_type not in ("erasure", *RESTRICTING):
                     result = SystemResult(system, "not_found", "registry_only", at=now, attempts=attempts)
                 elif self.erasure is None:
                     result = SystemResult(system, "failed", "no_erasure_registry", at=now, attempts=attempts)
-                else:
+                elif req.request_type == "erasure":
                     result = SystemResult(system, "done", "erasure_registry", at=now, attempts=attempts)
+                else:
+                    result = SystemResult(system, "done", "restriction_registry", at=now, attempts=attempts)
             else:
                 try:
                     answer = connector.handle(DsrTask.for_system(req, system))

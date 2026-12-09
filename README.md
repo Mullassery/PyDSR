@@ -106,6 +106,22 @@ How tombstones work:
 - **Keeping the key.** Store the key in your secret manager. Without the key, fingerprints cannot be checked, and they cannot be reversed by guessing common emails.
 - **Releasing a tombstone.** `release(kind, value)` removes a tombstone, for example when the person later asks to become a customer again.
 
+### Restrictions and objections
+
+The same registry file records Art. 18 restrictions and Art. 21 objections, by the same keyed fingerprints, so systems that never receive a task can still leave the person out:
+
+```python
+erased.restrict({"email": "ada@example.com"}, "dsr_7", scopes=["all"])            # Art. 18
+erased.restrict({"email": "bob@example.com"}, "dsr_8", scopes=["direct_marketing"])  # Art. 21
+erased.is_restricted("email", "ada@example.com", "direct_marketing")   # True: "all" covers every scope
+erased.export_restrictions()   # active entries: fingerprint, kind, scope, created_at
+erased.lift("email", "ada@example.com")   # Art. 18(3): tell the person first
+```
+
+- **When they are written.** `pydsr run --erasure` records them before dispatch for `restriction` (scope `all`) and `objection` (its `--scope`, default `direct_marketing`) requests.
+- **Lifting.** A lift keeps the entry as history with `lifted_at`; only active entries are exported.
+- **Who reads them.** PyReverseETL (`--restriction-policy`) and ClusterAudienceKit (`consented_members(restrictions=...)`) leave restricted people out of exports. PyCustomerHub and Squid keep their own restriction lists from the task they receive.
+
 ## Evidence
 
 `EvidenceLog` is an append-only JSON Lines file in which each entry's hash covers the previous entry, so `verify()` detects edits and deletions.
@@ -136,6 +152,9 @@ pydsr show dsr_... ; pydsr list ; pydsr overdue    # overdue exits 1 if any
 pydsr evidence-verify
 pydsr erased --erasure erasure.db --kind email --value ada@example.com   # exit 0 = erased
 pydsr tombstones --erasure erasure.db > tombstones.json   # fingerprints only, e.g. for PyReverseETL
+pydsr restrictions --erasure erasure.db > restrictions.json   # active restrictions and objections
+pydsr restricted --erasure erasure.db --kind email --value ada@example.com --scope direct_marketing
+pydsr lift --erasure erasure.db --kind email --value ada@example.com   # exit 1 if nothing was active
 ```
 
 `connectors.json` maps each system to its endpoint, or marks it as reading the erasure registry (see [`examples/connectors.json`](examples/connectors.json)):
@@ -147,7 +166,7 @@ pydsr tombstones --erasure erasure.db > tombstones.json   # fingerprints only, e
 }
 ```
 
-A registry-only system receives no task. For an erasure it is `done` once the run has tombstoned the request in `--erasure`, and `failed` (`no_erasure_registry`) when the run had no registry. For other request types it is `not_found`, because it keeps no store of its own to search.
+A registry-only system receives no task. For an erasure it is `done` once the run has tombstoned the request in `--erasure`; for a restriction or objection it is `done` (`restriction_registry`) once the run has recorded it there. Without a registry it is `failed` (`no_erasure_registry`). For other request types it is `not_found`, because it keeps no store of its own to search.
 
 The store and evidence paths default to `pydsr.db` and `pydsr-evidence.jsonl`. Change them with `--store` and `--evidence`, or with `PYDSR_STORE` and `PYDSR_EVIDENCE`. The erasure key is read from `PYDSR_ERASURE_KEY`.
 

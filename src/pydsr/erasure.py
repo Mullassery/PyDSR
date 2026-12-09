@@ -60,6 +60,14 @@ class ErasureRegistry:
             " fingerprint TEXT PRIMARY KEY, kind TEXT NOT NULL,"
             " request_id TEXT NOT NULL, created_at TEXT NOT NULL)"
         )
+        # Art. 18 restrictions and Art. 21 objections, by the same keyed
+        # fingerprints. Active while lifted_at is NULL.
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS restrictions ("
+            " fingerprint TEXT NOT NULL, kind TEXT NOT NULL, scope TEXT NOT NULL,"
+            " request_id TEXT NOT NULL, created_at TEXT NOT NULL, lifted_at TEXT,"
+            " PRIMARY KEY (fingerprint, scope))"
+        )
         self.db.commit()
 
     def fingerprint(self, kind: str, value: str) -> str:
@@ -109,3 +117,65 @@ class ErasureRegistry:
         """Fingerprints for distribution to systems that check locally."""
         rows = self.db.execute("SELECT fingerprint, kind, created_at FROM tombstones ORDER BY created_at, fingerprint")
         return [{"fingerprint": f, "kind": k, "created_at": c} for f, k, c in rows]
+
+    # ---- restrictions (Art. 18) and objections (Art. 21) -------------------
+    def restrict(
+        self,
+        identifiers: Mapping[str, str],
+        request_id: str,
+        scopes: Iterable[str] = ("all",),
+        now: datetime | None = None,
+    ) -> int:
+        """Record a restriction for each identifier and scope (``all`` for
+        Art. 18, e.g. ``direct_marketing`` for an objection). Re-restricting
+        after a lift starts a new active entry. Returns how many are active
+        that were not before."""
+        at = (now or datetime.now(timezone.utc)).isoformat()
+        before = self.active_restrictions()
+        self.db.executemany(
+            "INSERT INTO restrictions VALUES (?, ?, ?, ?, ?, NULL)"
+            " ON CONFLICT(fingerprint, scope) DO UPDATE SET"
+            " request_id = excluded.request_id, created_at = excluded.created_at, lifted_at = NULL"
+            " WHERE restrictions.lifted_at IS NOT NULL",
+            [(self.fingerprint(k, v), k, scope, request_id, at) for k, v in identifiers.items() if v for scope in scopes],
+        )
+        self.db.commit()
+        return self.active_restrictions() - before
+
+    def is_restricted(self, kind: str, value: str, scope: str | None = None) -> bool:
+        """Whether an active restriction covers the identifier (any scope, or
+        the given one; ``all`` covers every scope)."""
+        fp = self.fingerprint(kind, value)
+        if scope is None:
+            sql, params = "SELECT 1 FROM restrictions WHERE fingerprint = ? AND lifted_at IS NULL", (fp,)
+        else:
+            sql = "SELECT 1 FROM restrictions WHERE fingerprint = ? AND lifted_at IS NULL AND scope IN ('all', ?)"
+            params = (fp, scope)
+        return self.db.execute(sql, params).fetchone() is not None
+
+    def any_restricted(self, identifiers: Mapping[str, str], scope: str | None = None) -> bool:
+        return any(self.is_restricted(k, v, scope) for k, v in identifiers.items() if v)
+
+    def lift(self, kind: str, value: str, now: datetime | None = None, scope: str | None = None) -> int:
+        """Lift active restrictions (Art. 18(3): tell the person before you
+        do). Kept as history with ``lifted_at``. Returns how many were lifted."""
+        at = (now or datetime.now(timezone.utc)).isoformat()
+        fp = self.fingerprint(kind, value)
+        if scope is None:
+            cur = self.db.execute("UPDATE restrictions SET lifted_at = ? WHERE fingerprint = ? AND lifted_at IS NULL", (at, fp))
+        else:
+            cur = self.db.execute(
+                "UPDATE restrictions SET lifted_at = ? WHERE fingerprint = ? AND scope = ? AND lifted_at IS NULL", (at, fp, scope)
+            )
+        self.db.commit()
+        return cur.rowcount
+
+    def active_restrictions(self) -> int:
+        return self.db.execute("SELECT COUNT(*) FROM restrictions WHERE lifted_at IS NULL").fetchone()[0]
+
+    def export_restrictions(self) -> list[dict]:
+        """Active restrictions as fingerprints, for systems that check locally."""
+        rows = self.db.execute(
+            "SELECT fingerprint, kind, scope, created_at FROM restrictions WHERE lifted_at IS NULL ORDER BY created_at, fingerprint, scope"
+        )
+        return [{"fingerprint": f, "kind": k, "scope": sc, "created_at": c} for f, k, sc, c in rows]

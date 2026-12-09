@@ -98,6 +98,21 @@ def main(argv: list[str] | None = None) -> int:
     tb = sub.add_parser("tombstones", help="print the erasure registry's fingerprints as JSON")
     tb.add_argument("--erasure", required=True)
 
+    rs = sub.add_parser("restrictions", help="print active restrictions (Art. 18) and objections (Art. 21) as fingerprints")
+    rs.add_argument("--erasure", required=True)
+
+    rd = sub.add_parser("restricted", help="exit 0 if an active restriction covers the identifier, 1 if not")
+    rd.add_argument("--erasure", required=True)
+    rd.add_argument("--kind", required=True)
+    rd.add_argument("--value", required=True)
+    rd.add_argument("--scope", help="e.g. direct_marketing; 'all' always covers it")
+
+    lf = sub.add_parser("lift", help="lift a restriction (tell the person first, Art. 18(3))")
+    lf.add_argument("--erasure", required=True)
+    lf.add_argument("--kind", required=True)
+    lf.add_argument("--value", required=True)
+    lf.add_argument("--scope")
+
     args = p.parse_args(argv)
     store = RequestStore(args.store)
     evidence = EvidenceLog(args.evidence)
@@ -136,6 +151,17 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd == "erased":
             return 0 if ErasureRegistry(args.erasure).is_erased(args.kind, args.value) else 1
+        if args.cmd == "restrictions":
+            _out(ErasureRegistry(args.erasure).export_restrictions())
+            return 0
+        if args.cmd == "restricted":
+            return 0 if ErasureRegistry(args.erasure).is_restricted(args.kind, args.value, args.scope) else 1
+        if args.cmd == "lift":
+            lifted = ErasureRegistry(args.erasure).lift(args.kind, args.value, scope=args.scope)
+            evidence.append(request_id="-", event="restriction_lifted", count=lifted)
+            print("reminder: Art. 18(3) requires informing the person before a restriction is lifted", file=sys.stderr)
+            _out({"lifted": lifted})
+            return 0 if lifted else 1
 
         req = store.get(args.request_id)
         if args.cmd == "show":
@@ -154,6 +180,8 @@ def main(argv: list[str] | None = None) -> int:
             erasure = ErasureRegistry(args.erasure) if args.erasure else None
             if req.request_type == "erasure" and erasure is None:
                 print("warning: no --erasure registry; erased people may be re-imported by other systems", file=sys.stderr)
+            if req.request_type in ("restriction", "objection") and erasure is None:
+                print("warning: no --erasure registry; systems that read it will not see this restriction", file=sys.stderr)
             report = Orchestrator(_connectors(args.connectors), evidence, erasure).run(req)
             if report.exports and args.export_to:
                 with open(args.export_to, "w") as f:
