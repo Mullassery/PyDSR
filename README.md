@@ -120,7 +120,7 @@ erased.lift("email", "ada@example.com")   # Art. 18(3): tell the person first
 
 - **When they are written.** `pydsr run --erasure` records them before dispatch for `restriction` (scope `all`) and `objection` (its `--scope`, default `direct_marketing`) requests.
 - **Lifting.** A lift keeps the entry as history with `lifted_at`; only active entries are exported.
-- **Who reads them.** PyReverseETL (`--restriction-policy`) and ClusterAudienceKit (`consented_members(restrictions=...)`) leave restricted people out of exports. PyCustomerHub and Squid keep their own restriction lists from the task they receive.
+- **Who reads them.** PyReverseETL (`--restriction-policy`) and ClusterAudienceKit (`consented_members(restrictions=...)`) leave restricted people out of exports. PyCustomerHub and Squid-CRM keep their own restriction lists from the task they receive.
 
 ## Evidence
 
