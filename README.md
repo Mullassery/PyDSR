@@ -179,6 +179,7 @@ Systems that handle `dsr-task.v1` today:
 | [PyCustomerHub](https://github.com/Mullassery/PyCustomerHub#data-subject-requests) | `POST /v1/dsr/tasks?tenant_id=` | Access, portability, rectification, erasure, restriction and objection. After erasure its worker drops later events that carry the erased identities. |
 | [Squid-CRM](https://github.com/Mullassery/Squid-CRM#data-subject-requests) | `POST /api/dsr/tasks?workspace_id=` | Access, portability, rectification, hard erasure, restriction and objection. After erasure, creating a person with an erased email or phone fails with 409. |
 | [Voxora-Studio](https://github.com/Mullassery/Voxora-Studio#data-subject-requests-from-pydsr) | `POST /api/v1/dsr/tasks?tenant_id=` | Access, portability, rectification, erasure of contacts, calls, transcripts and recording references, restriction and objection. Recordings held by the telephony provider are reported as `pending` with their ids, for deletion at the provider. |
+| [PyOutreach](https://github.com/Mullassery/PyOutreach) | `POST /v1/dsr/tasks?tenant_id=` | Access, portability, erasure, restriction and objection for journeys, messages and push devices. Needs the PyCustomerHub `profile_id` or the PyConsent subject id; a task with only an email address fails with `needs_profile_id`. After erasure it ignores later data for that person. |
 
 Systems that check the erasure registry without receiving tasks:
 
