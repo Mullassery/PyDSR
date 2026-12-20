@@ -15,8 +15,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 GENESIS = "0" * 64
-_CODE = re.compile(r"^[A-Za-z0-9_.:\-/ ]{0,120}$")
+_CODE = re.compile(r"[A-Za-z0-9_.:\-/ ]{0,120}")
 _FIELDS = ("request_id", "event", "system", "outcome", "detail", "count")
+
+
+def is_code(value: object) -> bool:
+    """Whether a text is a short code the evidence log accepts."""
+    return isinstance(value, str) and _CODE.fullmatch(value) is not None
 
 
 def _digest(prev: str, body: dict) -> str:
@@ -41,7 +46,7 @@ class EvidenceLog:
         if unknown:
             raise ValueError(f"evidence fields not allowed: {sorted(unknown)}")
         for name, value in (("event", event), *fields.items()):
-            if isinstance(value, str) and not _CODE.match(value):
+            if isinstance(value, str) and not is_code(value):
                 raise ValueError(f"evidence {name} must be a short code, not free text or personal data")
         lines = self._lines()
         prev = lines[-1]["hash"] if lines else GENESIS
