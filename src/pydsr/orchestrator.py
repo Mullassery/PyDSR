@@ -9,9 +9,12 @@ from datetime import datetime, timezone
 from .connectors import DsrTask, SystemConnector
 from .contract import ERASURE_EXCEPTIONS, DataSubjectRequest, SystemResult
 from .erasure import ErasureRegistry
-from .evidence import EvidenceLog
+from .evidence import EvidenceLog, is_code
 
 RESTRICTING = ("restriction", "objection")
+# Stands in for what a system wrote when it is not a short code. It may hold
+# personal data, so it is neither kept nor allowed to stop the request.
+DETAIL_WITHHELD = "detail_withheld"
 
 
 def restriction_scopes(req: DataSubjectRequest) -> list[str]:
@@ -54,6 +57,13 @@ class Orchestrator:
     def _log(self, req: DataSubjectRequest, event: str, now: datetime, **kw) -> None:
         self.evidence.append(request_id=req.request_id, event=event, at=now, **kw)
 
+    def _log_result(self, req: DataSubjectRequest, result: SystemResult, now: datetime) -> None:
+        detail = result.exception_ground or result.detail
+        if detail is not None and not is_code(detail):
+            # Only a free-text "other:" ground gets here; the result keeps it.
+            detail = f"other:{DETAIL_WITHHELD}"
+        self._log(req, "system_result", now, system=result.system, outcome=result.outcome, detail=detail)
+
     def run(self, req: DataSubjectRequest, now: datetime | None = None) -> RunReport:
         """Dispatch the request to every system that has no final outcome yet.
 
@@ -65,6 +75,10 @@ class Orchestrator:
             raise RequestClosed(f"{req.request_id} was rejected")
         if req.verification_status != "verified":
             raise NotVerified(f"{req.request_id}: verify the requester before processing")
+        for name in (req.request_id, *req.systems):
+            # Checked before any system is called: these go into the evidence.
+            if not is_code(name):
+                raise ValueError("request_id and system names must be short codes")
         pending = req.pending_systems()
         if not pending:
             raise RequestClosed(f"{req.request_id} has no systems left to process")
@@ -106,7 +120,7 @@ class Orchestrator:
                 except Exception as e:  # noqa: BLE001 - a connector must not stop the others
                     result = SystemResult(system, "failed", f"connector_error:{type(e).__name__}", at=now, attempts=attempts)
             req.results[system] = result
-            self._log(req, "system_result", now, system=system, outcome=result.outcome, detail=result.exception_ground or result.detail)
+            self._log_result(req, result, now)
 
         req.refresh_status()
         report.status = req.status
@@ -121,7 +135,7 @@ class Orchestrator:
         previous = req.results.get(system)
         result = self._result(system, answer, now, previous.attempts if previous else 1)
         req.results[system] = result
-        self._log(req, "system_result", now, system=system, outcome=result.outcome, detail=result.exception_ground or result.detail)
+        self._log_result(req, result, now)
         req.refresh_status()
         self._log(req, f"status:{req.status}", now)
         return result
@@ -129,10 +143,13 @@ class Orchestrator:
     @staticmethod
     def _result(system: str, answer: dict, now: datetime, attempts: int) -> SystemResult:
         outcome = answer.get("outcome")
+        detail = answer.get("detail")
+        if detail is not None and not is_code(detail):
+            detail = DETAIL_WITHHELD
         ground = answer.get("exception_ground")
         if outcome == "exception" and ground not in ERASURE_EXCEPTIONS and not str(ground or "").startswith("other:"):
             return SystemResult(system, "failed", "exception_without_valid_ground", at=now, attempts=attempts)
         try:
-            return SystemResult(system, outcome, answer.get("detail"), ground, now, attempts)
+            return SystemResult(system, outcome, detail, ground, now, attempts)
         except ValueError:
             return SystemResult(system, "failed", "invalid_outcome", at=now, attempts=attempts)

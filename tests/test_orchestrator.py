@@ -87,3 +87,43 @@ def test_registry_only_systems(erasure_request):
     assert erasure_request.results["PyReverseETL"].outcome == "done"
     assert erasure_request.results["PyReverseETL"].detail == "erasure_registry"
     assert with_registry.status == "completed"
+
+
+@pytest.mark.parametrize("detail", ["Deleted 3 rows, ok", "Gelöscht", "a@b.co", "x" * 200, "line\n", {"rows": 3}])
+def test_free_text_from_one_system_does_not_stop_the_others(erasure_request, detail):
+    systems = ("PyCustomerHub", "Squid-CRM", "PyReverseETL")
+    connectors = {s: Fixed({"outcome": "done", "detail": detail}) for s in systems}
+    ev = EvidenceLog()
+    report = Orchestrator(connectors, ev, ErasureRegistry(key=KEY)).run(erasure_request, T0)
+    assert report.status == "completed"
+    assert [len(c.tasks) for c in connectors.values()] == [1, 1, 1]
+    # It may hold personal data, so it is kept neither here nor in the evidence.
+    assert {r.detail for r in erasure_request.results.values()} == {"detail_withheld"}
+    assert [e["detail"] for e in ev.entries() if e["event"] == "system_result"] == ["detail_withheld"] * 3
+    assert ev.verify() == (True, None)
+
+
+def test_free_text_exception_ground_is_kept_out_of_evidence_only(erasure_request):
+    ground = "other:court order, case 12 (Ada)"
+    connectors = {s: Fixed({"outcome": "done"}) for s in ("Squid-CRM", "PyReverseETL")}
+    connectors["PyCustomerHub"] = Fixed({"outcome": "exception", "exception_ground": ground})
+    ev = EvidenceLog()
+    report = Orchestrator(connectors, ev, ErasureRegistry(key=KEY)).run(erasure_request, T0)
+    assert report.status == "completed_with_exceptions"
+    assert erasure_request.results["PyCustomerHub"].exception_ground == ground
+    assert "Ada" not in str(ev.entries())
+
+
+def test_late_free_text_result_is_recorded(erasure_request):
+    orch = Orchestrator({}, EvidenceLog())
+    result = orch.record_result(erasure_request, "Squid-CRM", {"outcome": "done", "detail": "All gone!"}, T0)
+    assert (result.outcome, result.detail) == ("done", "detail_withheld")
+
+
+def test_unusable_system_name_is_refused_before_anything_is_called():
+    req = DataSubjectRequest("erasure", "sub_1", T0, ["PyCustomerHub", "Café"])
+    req.verify(True)
+    hub = Fixed({"outcome": "done"})
+    with pytest.raises(ValueError, match="short codes"):
+        Orchestrator({"PyCustomerHub": hub}, EvidenceLog(), ErasureRegistry(key=KEY)).run(req, T0)
+    assert hub.tasks == []
