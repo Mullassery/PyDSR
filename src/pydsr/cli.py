@@ -184,7 +184,11 @@ def main(argv: list[str] | None = None) -> int:
                 print("warning: no --erasure registry; systems that read it will not see this restriction", file=sys.stderr)
             report = Orchestrator(_connectors(args.connectors), evidence, erasure).run(req)
             if report.exports and args.export_to:
-                with open(args.export_to, "w") as f:
+                # Exports hold the subject's personal data: owner-only.
+                fd = os.open(args.export_to, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+                if hasattr(os, "fchmod"):
+                    os.fchmod(fd, 0o600)
+                with os.fdopen(fd, "w") as f:
                     json.dump({"request_id": req.request_id, "systems": report.exports}, f, indent=2, default=str)
         store.save(req)
         _out(req.to_dict(include_identifiers=False))

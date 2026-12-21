@@ -17,6 +17,7 @@ import hmac
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from dataclasses import dataclass, field
@@ -111,9 +112,32 @@ def verify_signature(secret: bytes, header: str, body: bytes, *, now: int | None
     return hmac.compare_digest(expected, given)
 
 
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _allowed_url(url: str) -> bool:
+    """https anywhere; plain http only when the host *is* the local machine.
+
+    The host is compared exactly after parsing, so look-alikes such as
+    ``http://localhost.evil.example`` or ``http://localhost@evil.example``
+    are refused.
+    """
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host = parts.hostname
+        _ = parts.port  # raises ValueError on a malformed port
+    except ValueError:
+        return False
+    if not host:
+        return False
+    if parts.scheme == "https":
+        return True
+    return parts.scheme == "http" and host in _LOOPBACK_HOSTS
+
+
 class HttpConnector:
     def __init__(self, url: str, secret: bytes | str, timeout: float = 30.0):
-        if not url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
+        if not _allowed_url(url):
             raise ValueError("DSR tasks carry personal data: use https (plain http only to localhost)")
         self.url = url
         self.secret = secret.encode() if isinstance(secret, str) else secret

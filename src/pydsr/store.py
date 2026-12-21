@@ -8,6 +8,7 @@ closed requests under your own retention rule.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from datetime import datetime, timezone
 
@@ -16,6 +17,11 @@ from .contract import DataSubjectRequest
 
 class RequestStore:
     def __init__(self, path: str = ":memory:"):
+        if path != ":memory:" and not path.startswith("file:"):
+            # Create the file owner-only before SQLite opens it: it holds
+            # identifiers and corrected personal data. SQLite gives its
+            # journal and WAL files the same mode as the database.
+            os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
         self.db = sqlite3.connect(path)
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS requests ("

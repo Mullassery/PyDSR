@@ -109,3 +109,55 @@ def test_cli_systems_from_registry(tmp_path, capsys):
     base = ["--store", str(tmp_path / "dsr.db"), "--evidence", str(tmp_path / "ev.jsonl")]
     assert main([*base, "new", "--type", "access", "--subject", "s", "--registry", str(reg), "--subject-category", "customers"]) == 0
     assert json.loads(capsys.readouterr().out)["systems"] == ["PyCustomerHub"]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost.evil.example/dsr",
+        "http://127.0.0.1.evil.example/dsr",
+        "http://localhost@evil.example/dsr",
+        "http://127.0.0.1:80@evil.example/dsr",
+        "http:///dsr",
+        "ftp://localhost/dsr",
+        "http://localhost:notaport/dsr",
+    ],
+)
+def test_plain_http_look_alikes_of_localhost_are_refused(url):
+    with pytest.raises(ValueError, match="https"):
+        HttpConnector(url, SECRET)
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://crm.example.com/dsr", "http://localhost:8080/dsr", "http://127.0.0.1/dsr", "http://[::1]:9/dsr"],
+)
+def test_https_and_real_localhost_are_allowed(url):
+    HttpConnector(url, SECRET)
+
+
+@pytest.mark.skipif(not hasattr(__import__("os"), "fchmod"), reason="POSIX permissions")
+def test_store_and_exports_are_owner_only(server, tmp_path, monkeypatch, capsys):
+    import os
+    import stat
+
+    url, _ = server
+    monkeypatch.setenv("DSR_SECRET", SECRET.decode())
+    monkeypatch.setattr(HttpConnector, "handle", lambda self, task: {"outcome": "done", "data": {"email": "s1@example.com"}})
+    old = os.umask(0o022)
+    try:
+        conn = tmp_path / "connectors.json"
+        conn.write_text(json.dumps({"PyCustomerHub": {"url": url, "secret_env": "DSR_SECRET"}}))
+        store = tmp_path / "dsr.db"
+        export = tmp_path / "export.json"
+        export.write_text("old")
+        os.chmod(export, 0o644)
+        base = ["--store", str(store), "--evidence", str(tmp_path / "ev.jsonl")]
+        assert main([*base, "new", "--type", "access", "--subject", "s1", "--system", "PyCustomerHub"]) == 0
+        rid = json.loads(capsys.readouterr().out)["request_id"]
+        assert main([*base, "verify", rid]) == 0
+        assert main([*base, "run", rid, "--connectors", str(conn), "--export-to", str(export)]) == 0
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE(store.stat().st_mode) == 0o600
+    assert stat.S_IMODE(export.stat().st_mode) == 0o600
