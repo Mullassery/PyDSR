@@ -1,5 +1,19 @@
 # PyDSR
 
+<!-- badges:start -->
+[![PyPI Version](https://img.shields.io/pypi/v/pydsr?logo=pypi&logoColor=white)](https://pypi.org/project/pydsr/)
+[![PyPI Downloads](https://img.shields.io/pypi/dm/pydsr?label=downloads%2Fmonth&logo=pypi&logoColor=white)](https://pypistats.org/packages/pydsr)
+[![Python Versions](https://img.shields.io/badge/python-3.9%2B-blue?logo=python&logoColor=white)](https://pypi.org/project/pydsr/)
+[![License](https://img.shields.io/github/license/Mullassery/PyDSR)](https://github.com/Mullassery/PyDSR/blob/main/LICENSE)
+
+[![CI](https://github.com/Mullassery/PyDSR/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Mullassery/PyDSR/actions/workflows/ci.yml)
+
+[![GitHub Stars](https://img.shields.io/github/stars/Mullassery/PyDSR?style=social)](https://github.com/Mullassery/PyDSR/stargazers)
+[![GitHub Forks](https://img.shields.io/github/forks/Mullassery/PyDSR?style=social)](https://github.com/Mullassery/PyDSR/forks)
+[![Last Commit](https://img.shields.io/github/last-commit/Mullassery/PyDSR)](https://github.com/Mullassery/PyDSR/commits/main)
+[![Open Issues](https://img.shields.io/github/issues/Mullassery/PyDSR)](https://github.com/Mullassery/PyDSR/issues)
+<!-- badges:end -->
+
 Data-subject request orchestration for the [Mullassery MarTech stack](https://github.com/Mullassery/Mullassery), usable on its own.
 
 A request is recorded once and sent to every system that holds the person's data. Each system acts on its own data and reports one outcome. PyDSR does the rest:
