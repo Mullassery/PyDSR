@@ -25,6 +25,20 @@ A request is recorded once and sent to every system that holds the person's data
 
 > **Not legal advice.** PyDSR records requests, deadlines, outcomes and evidence. It does not decide whether a request is valid, whether identity verification is sufficient, or whether an exception applies. Those are decisions for the controller. A completed request is not a compliance finding.
 
+## What is tested
+
+**Well**: automated tests run the real code, including failures, against the real database or service it needs. **Partly**: only some paths are tested, or a local stand-in replaces the outside service. **No**: no automated test runs it. Try anything not marked **Well** with your own setup before you rely on it.
+
+| Area | Tested | How | Not tested |
+|---|---|---|---|
+| Requests, deadlines, extensions, retries | **Well** | Unit tests, and the real PyCustomerHub and PyOutreach | No known gap |
+| Erasure list and restrictions | **Well** | The same people are recognised by PyReverseETL, PyTagShield and PyOutreach | People known to a system only under a scrambled id: add that id to the request |
+| Signed requests to other systems | **Well** | Real signatures over HTTP | Squid-CRM and Voxora-Studio in one run with the others |
+| Evidence log | **Partly** | Changes and removed entries in the middle are found | Entries cut from the end are not noticed |
+| Systems that only read the list | **Partly** | Marked `done` once the list is written | Whether that system has read the new list: PyTagShield went on accepting events until its copy was refreshed |
+
+Last checked: 2026-12-23.
+
 ## Install
 
 ```bash
