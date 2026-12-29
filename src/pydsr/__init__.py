@@ -5,7 +5,7 @@ and keeps evidence; whether a request is valid, or an exception applies, is
 for the controller to decide.
 """
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 from .connectors import (
     SIGNATURE_HEADER,
