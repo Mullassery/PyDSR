@@ -53,3 +53,59 @@ def test_evidence_refuses_personal_data():
         log.append(request_id="dsr_1", event="note", detail="ada@example.com")
     with pytest.raises(ValueError, match="not allowed"):
         log.append(request_id="dsr_1", event="x", email="a")
+
+
+def test_evidence_detects_entries_removed_from_the_end(tmp_path):
+    path = tmp_path / "ev.jsonl"
+    log = EvidenceLog(path)
+    for i in range(4):
+        log.append(request_id=f"dsr_{i}", event="received:erasure")
+    assert log.verify() == (True, None)
+    lines = path.read_text().splitlines()
+    path.write_text("\n".join(lines[:2]) + "\n")
+    assert log.verify() == (False, 3)
+    path.write_text("")
+    assert log.verify() == (False, 1)
+
+
+def test_evidence_head_can_be_checked_against_an_external_copy(tmp_path):
+    log = EvidenceLog(tmp_path / "ev.jsonl")
+    log.append(request_id="dsr_1", event="received:access")
+    anchor = log.head()
+    log.append(request_id="dsr_1", event="completed")
+    # A newer log still contains the anchored entry unchanged.
+    assert log.verify(anchor) == (True, None)
+    assert log.verify({"count": 1, "hash": "f" * 64}) == (False, 1)
+    assert log.verify({"count": 5, "hash": anchor["hash"]}) == (False, 3)
+
+
+def test_evidence_tolerates_a_head_one_entry_behind(tmp_path):
+    path = tmp_path / "ev.jsonl"
+    log = EvidenceLog(path)
+    log.append(request_id="dsr_1", event="received:access")
+    head = (tmp_path / "ev.jsonl.head").read_text()
+    log.append(request_id="dsr_1", event="completed")
+    (tmp_path / "ev.jsonl.head").write_text(head)  # crash before the head update
+    assert log.verify() == (True, None)
+
+
+def test_concurrent_appends_keep_one_chain(tmp_path):
+    import multiprocessing as mp
+
+    path = tmp_path / "ev.jsonl"
+    ctx = mp.get_context("spawn")
+    procs = [ctx.Process(target=_append_many, args=(str(path), w)) for w in range(4)]
+    for p in procs:
+        p.start()
+    for p in procs:
+        p.join(60)
+        assert p.exitcode == 0
+    log = EvidenceLog(path)
+    assert len(log.entries()) == 4 * 25
+    assert log.verify() == (True, None)
+
+
+def _append_many(path, worker):
+    log = EvidenceLog(path)
+    for _ in range(25):
+        log.append(request_id=f"dsr_{worker}", event="received:access")
