@@ -108,7 +108,7 @@ class Orchestrator:
                 elif self.erasure is None:
                     result = SystemResult(system, "failed", "no_erasure_registry", at=now, attempts=attempts)
                 elif req.request_type == "erasure":
-                    result = SystemResult(system, "done", "erasure_registry", at=now, attempts=attempts)
+                    result = self._confirm_erasure(req, system, connector, now, attempts)
                 else:
                     result = SystemResult(system, "done", "restriction_registry", at=now, attempts=attempts)
             else:
@@ -126,6 +126,18 @@ class Orchestrator:
         report.status = req.status
         self._log(req, f"status:{req.status}", now)
         return report
+
+    def _confirm_erasure(self, req: DataSubjectRequest, system: str, connector, now: datetime, attempts: int) -> SystemResult:
+        """``done`` once a system that reads the registry has the tombstones."""
+        confirm = getattr(connector, "confirm", None)
+        if confirm is None:
+            return SystemResult(system, "done", "erasure_registry", at=now, attempts=attempts)
+        ids = {"subject_id": req.subject_id, **req.identifiers}
+        try:
+            answer = confirm({k: self.erasure.fingerprint(k, v) for k, v in ids.items() if v})
+            return self._result(system, answer, now, attempts)
+        except Exception as e:  # noqa: BLE001 - a connector must not stop the others
+            return SystemResult(system, "failed", f"connector_error:{type(e).__name__}", at=now, attempts=attempts)
 
     def record_result(self, req: DataSubjectRequest, system: str, answer: dict, now: datetime | None = None) -> SystemResult:
         """Record an outcome a system reported later (after ``pending``)."""
