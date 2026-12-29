@@ -25,6 +25,20 @@ A request is recorded once and sent to every system that holds the person's data
 
 > **Not legal advice.** PyDSR records requests, deadlines, outcomes and evidence. It does not decide whether a request is valid, whether identity verification is sufficient, or whether an exception applies. Those are decisions for the controller. A completed request is not a compliance finding.
 
+## What is tested
+
+**Well**: automated tests run the real code, including failures, against the real database or service it needs. **Partly**: only some paths are tested, or a local stand-in replaces the outside service. **No**: no automated test runs it. Try anything not marked **Well** with your own setup before you rely on it.
+
+| Area | Tested | How | Not tested |
+|---|---|---|---|
+| Requests, deadlines, extensions, retries | **Well** | Unit tests, and the real PyCustomerHub and PyOutreach | No known gap |
+| Erasure list and restrictions | **Well** | The same people are recognised by PyReverseETL, PyTagShield and PyOutreach | People known to a system only under a scrambled id: add that id to the request, or for PyCustomerHub set `PCH_PYTAGSHIELD_SALT` there |
+| Signed requests to other systems | **Well** | Real signatures over HTTP | Squid-CRM and Voxora-Studio in one run with the others |
+| Evidence log | **Partly** | Changes and removed entries in the middle are found | Entries cut from the end are not noticed |
+| Systems that only read the list | **Well** | With `confirm_url`, `pending` until the real PyTagShield has loaded the list, over HTTP | Without `confirm_url`, it is `done` once the list is written, whether or not the system has read it |
+
+Last checked: 2026-12-28.
+
 ## Install
 
 ```bash
@@ -176,11 +190,24 @@ pydsr lift --erasure erasure.db --kind email --value ada@example.com   # exit 1 
 ```json
 {
   "Squid-CRM": {"url": "https://squid.internal.example/api/dsr/tasks", "secret_env": "SQUID_DSR_SECRET"},
-  "PyReverseETL": {"erasure_registry": true}
+  "PyReverseETL": {"erasure_registry": true},
+  "PyTagShield": {
+    "erasure_registry": true,
+    "confirm_url": "https://tags.internal.example/api/v1/erasure/check",
+    "token_env": "PYTAGSHIELD_TOKEN"
+  }
 }
 ```
 
 A registry-only system receives no task. For an erasure it is `done` once the run has tombstoned the request in `--erasure`; for a restriction or objection it is `done` (`restriction_registry`) once the run has recorded it there. Without a registry it is `failed` (`no_erasure_registry`). For other request types it is `not_found`, because it keeps no store of its own to search.
+
+**Systems that work from an exported copy** go on accepting the person's data until the copy is refreshed. PyTagShield is one. Give it a `confirm_url`:
+
+1. `pydsr run` writes the tombstones and asks PyTagShield whether it has them. The outcome is `pending` (`erasure_list_not_loaded`).
+2. Refresh the copy: `pydsr tombstones --erasure erasure.db > erased.json`.
+3. `pydsr run` again. PyTagShield reads the new file and the outcome is `done` (`erasure_list_loaded`).
+
+If the copy is refreshed on a schedule, run the request again after it. `confirm_url` can be a list, one address per instance; all must have the list. Only fingerprints are sent. `failed` (`no_checked_identifier`) means PyTagShield looks for none of the identifiers in the request: add one it checks, or extend its `erasure.identifiers`. Without a `confirm_url` for PyTagShield, `pydsr` prints a warning.
 
 The store and evidence paths default to `pydsr.db` and `pydsr-evidence.jsonl`. Change them with `--store` and `--evidence`, or with `PYDSR_STORE` and `PYDSR_EVIDENCE`. The erasure key is read from `PYDSR_ERASURE_KEY`.
 
@@ -199,7 +226,7 @@ Systems that check the erasure registry without receiving tasks:
 | Repository | How |
 |---|---|
 | [PyReverseETL](https://github.com/Mullassery/PyReverseETL) | Its `--erasure-policy` reads this registry. Records of erased people are not exported, are never dead-lettered, and are purged from the dead-letter queue. |
-| [PyTagShield](https://github.com/Mullassery/PyTagShield#erasure-pydsr) | Reads the JSON export (`pydsr tombstones`). Events of erased people are dropped at collection and before every delivery attempt. |
+| [PyTagShield](https://github.com/Mullassery/PyTagShield#erasure-pydsr) | Reads the JSON export (`pydsr tombstones`). Events of erased people are dropped at collection and before every delivery attempt. `confirm_url` tells PyDSR when it has the list. |
 
 [StatGuardian](https://github.com/Mullassery/StatGuardian#privacy-declarations) checks coverage: `statguardian privacy dsr-coverage` lists declared systems that have no connector and do not read the registry, and requests that leave out a declared system.
 

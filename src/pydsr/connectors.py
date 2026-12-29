@@ -20,6 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -83,9 +84,48 @@ class RegistryOnlyConnector:
     is tombstoned in the registry, and ``failed`` when the run had no
     registry. Other request types are ``not_found``: such a system keeps no
     store of its own to search.
+
+    That is right for a system that opens the registry itself. One that works
+    from an exported copy (PyTagShield) goes on accepting the person's data
+    until the copy is refreshed. Give its ``confirm_url``, one per instance if
+    several run, and the erasure stays ``pending`` until each of them says it
+    has loaded the person's fingerprints.
     """
 
     registry_only = True
+
+    def __init__(self, confirm_url: str | Iterable[str] = (), token: str | None = None, timeout: float = 30.0):
+        self.confirm_urls = [confirm_url] if isinstance(confirm_url, str) else list(confirm_url)
+        for url in self.confirm_urls:
+            _require_https(url)
+        self.token = token
+        self.timeout = timeout
+
+    def confirm(self, fingerprints: Mapping[str, str]) -> dict:
+        """The outcome of an erasure, given its tombstones by identifier kind."""
+        headers = {"Content-Type": "application/json"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        body = json.dumps({"fingerprints": sorted(fingerprints.values())}).encode()
+        waiting = None
+        for url in self.confirm_urls:
+            _, raw, failure = _post(url, body, headers, self.timeout)
+            if failure:
+                return failure
+            try:
+                answer = json.loads(raw)
+                loaded, kinds = answer["loaded"], answer["identifiers"]
+            except (ValueError, KeyError, TypeError):
+                return {"outcome": "failed", "detail": "bad_response"}
+            if not isinstance(loaded, bool) or not isinstance(kinds, list):
+                return {"outcome": "failed", "detail": "bad_response"}
+            if not set(fingerprints) & {k for k in kinds if isinstance(k, str)}:
+                # It has the list but looks for none of this person's
+                # identifiers, so it would not recognise them.
+                return {"outcome": "failed", "detail": "no_checked_identifier"}
+            if not loaded:
+                waiting = {"outcome": "pending", "detail": "erasure_list_not_loaded"}
+        return waiting or {"outcome": "done", "detail": "erasure_list_loaded" if self.confirm_urls else "erasure_registry"}
 
     def handle(self, task: DsrTask) -> dict:  # pragma: no cover - the orchestrator answers instead
         raise RuntimeError("RegistryOnlyConnector is answered by the orchestrator")
@@ -135,30 +175,36 @@ def _allowed_url(url: str) -> bool:
     return parts.scheme == "http" and host in _LOOPBACK_HOSTS
 
 
+def _require_https(url: str) -> None:
+    if not _allowed_url(url):
+        raise ValueError("DSR tasks carry personal data: use https (plain http only to localhost)")
+
+
+def _post(url: str, body: bytes, headers: dict[str, str], timeout: float) -> tuple[int, bytes, dict | None]:
+    """Status, body, and the outcome to report if the request failed."""
+    req = urllib.request.Request(url, data=body, method="POST", headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, resp.read(), None
+    except urllib.error.HTTPError as e:
+        return e.code, b"", {"outcome": "failed", "detail": f"http_{e.code}"}
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        return 0, b"", {"outcome": "failed", "detail": f"unreachable:{type(e).__name__}"}
+
+
 class HttpConnector:
     def __init__(self, url: str, secret: bytes | str, timeout: float = 30.0):
-        if not _allowed_url(url):
-            raise ValueError("DSR tasks carry personal data: use https (plain http only to localhost)")
+        _require_https(url)
         self.url = url
         self.secret = secret.encode() if isinstance(secret, str) else secret
         self.timeout = timeout
 
     def handle(self, task: DsrTask) -> dict:
         body = json.dumps(task.to_dict(), separators=(",", ":")).encode()
-        req = urllib.request.Request(
-            self.url,
-            data=body,
-            method="POST",
-            headers={"Content-Type": "application/json", SIGNATURE_HEADER: sign(self.secret, body)},
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                status = resp.status
-                raw = resp.read()
-        except urllib.error.HTTPError as e:
-            return {"outcome": "failed", "detail": f"http_{e.code}"}
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            return {"outcome": "failed", "detail": f"unreachable:{type(e).__name__}"}
+        headers = {"Content-Type": "application/json", SIGNATURE_HEADER: sign(self.secret, body)}
+        status, raw, failure = _post(self.url, body, headers, self.timeout)
+        if failure:
+            return failure
         if status == 202 and not raw.strip():
             return {"outcome": "pending", "detail": "accepted"}
         try:

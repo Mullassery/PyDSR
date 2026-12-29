@@ -37,7 +37,17 @@ def _connectors(path: str) -> dict:
     out = {}
     for system, c in cfg.items():
         if c.get("erasure_registry"):
-            out[system] = RegistryOnlyConnector()
+            token = None
+            if c.get("token_env"):
+                token = os.environ.get(c["token_env"])
+                if not token:
+                    raise SystemExit(f"{system}: environment variable {c['token_env']} is not set")
+            out[system] = RegistryOnlyConnector(c.get("confirm_url", ()), token, float(c.get("timeout", 30)))
+            if system == "PyTagShield" and not c.get("confirm_url"):
+                print(
+                    "warning: PyTagShield has no confirm_url; an erasure is reported done before it has loaded the list",
+                    file=sys.stderr,
+                )
             continue
         secret = os.environ.get(c["secret_env"], "")
         if not secret:
